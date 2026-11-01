@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mattn/go-runewidth"
 	"github.com/spf13/cobra"
 )
 
@@ -157,19 +156,54 @@ func TestSetupWithOptionsPassesCatalogToAgentMode(t *testing.T) {
 	}
 }
 
-func TestSetupWithOptionsPassesMaxLineWidthToAgentMode(t *testing.T) {
-	t.Setenv("AGENT", "1")
+func TestSetupHelpWriteFailures(t *testing.T) {
+	writeErr := errors.New("disk full")
+	for _, agent := range []string{"0", "1"} {
+		t.Run("AGENT="+agent, func(t *testing.T) {
+			t.Setenv("AGENT", agent)
 
-	const maxWidth = 30
-	root := &cobra.Command{Use: "app", Short: strings.Repeat("x", 300)}
-	if err := SetupWithOptions(root, HelpOptions{Agent: AgentOptions{MaxLineWidth: maxWidth}}); err != nil {
-		t.Fatalf("SetupWithOptions: %v", err)
-	}
+			t.Run("without a handler the error goes to stderr", func(t *testing.T) {
+				root := &cobra.Command{Use: "app", Run: func(*cobra.Command, []string) {}}
+				if err := Setup(root); err != nil {
+					t.Fatalf("Setup: %v", err)
+				}
+				var stderr bytes.Buffer
+				root.SetOut(failingWriter{writeErr})
+				root.SetErr(&stderr)
+				root.SetArgs([]string{"--help"})
+				if err := root.Execute(); err != nil {
+					t.Fatalf("Execute: %v", err)
+				}
+				if !strings.Contains(stderr.String(), writeErr.Error()) {
+					t.Errorf("stderr = %q, want the write error", stderr.String())
+				}
+			})
 
-	for _, line := range strings.Split(strings.TrimRight(helpOutput(t, root), "\n"), "\n") {
-		if w := runewidth.StringWidth(line); w > maxWidth {
-			t.Errorf("MaxLineWidth did not reach agent rendering: %d cells in %q", w, line)
-		}
+			t.Run("a handler receives the error and silences the library", func(t *testing.T) {
+				root := &cobra.Command{Use: "app", Run: func(*cobra.Command, []string) {}}
+				child := &cobra.Command{Use: "child", Run: func(*cobra.Command, []string) {}}
+				root.AddCommand(child)
+				var gotCmd *cobra.Command
+				var gotErr error
+				opt := HelpOptions{OnHelpWriteError: func(c *cobra.Command, err error) { gotCmd, gotErr = c, err }}
+				if err := SetupWithOptions(root, opt); err != nil {
+					t.Fatalf("SetupWithOptions: %v", err)
+				}
+				var stderr bytes.Buffer
+				root.SetOut(failingWriter{writeErr})
+				root.SetErr(&stderr)
+				root.SetArgs([]string{"child", "--help"})
+				if err := root.Execute(); err != nil {
+					t.Fatalf("Execute: %v", err)
+				}
+				if gotCmd != child || !errors.Is(gotErr, writeErr) {
+					t.Errorf("handler got (%v, %v)", gotCmd, gotErr)
+				}
+				if stderr.Len() != 0 {
+					t.Errorf("library wrote to stderr: %q", stderr.String())
+				}
+			})
+		})
 	}
 }
 

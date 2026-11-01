@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	cobrahelptree "github.com/alexgorbatchev/cobra-help-tree/v3"
+	cobrahelptree "github.com/alexgorbatchev/cobra-help-tree/v4"
 )
 
 // The demo is what `just run` drives and what the README's screens are generated

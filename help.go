@@ -24,16 +24,16 @@ func RenderTreeHelp(cmd *cobra.Command, cat TechCatalog, opt TreeOptions) string
 	var sb strings.Builder
 
 	if cmd.Long != "" {
-		sb.WriteString(strings.TrimSpace(cmd.Long))
+		sb.WriteString(wrapProse(strings.TrimSpace(cmd.Long), opt.TerminalWidth))
 		sb.WriteString("\n\n")
 	} else if cmd.Short != "" {
-		sb.WriteString(strings.TrimSpace(cmd.Short))
+		sb.WriteString(wrapProse(strings.TrimSpace(cmd.Short), opt.TerminalWidth))
 		sb.WriteString("\n\n")
 	}
 
 	sb.WriteString(RenderTreeUsage(cmd, cat, opt))
 
-	return clipHumanLines(sb.String(), opt.TerminalWidth)
+	return trimTrailingSpace(sb.String())
 }
 
 // RenderTreeUsage builds the screen cobra prints after a flag or argument error:
@@ -45,8 +45,8 @@ func RenderTreeUsage(cmd *cobra.Command, cat TechCatalog, opt TreeOptions) strin
 		return ""
 	}
 
-	// Detected once and pinned, so the arguments block and the command tree clip
-	// against the same width even if the terminal is resized mid-render.
+	// Detected once and pinned, so every block of the screen wraps to the same width
+	// even if the terminal is resized mid-render.
 	opt = opt.resolve()
 	opt.TerminalWidth = effectiveTerminalWidth(opt)
 
@@ -54,8 +54,8 @@ func RenderTreeUsage(cmd *cobra.Command, cat TechCatalog, opt TreeOptions) strin
 	// flag sets, which flips HasAvailableFlags and so decides whether UseLine
 	// appends "[flags]"; collecting them afterwards makes a command's first render
 	// differ from every later one.
-	localFlagUsages := cmd.LocalFlags().FlagUsagesWrapped(opt.TerminalWidth)
-	inheritedFlagUsages := cmd.InheritedFlags().FlagUsagesWrapped(opt.TerminalWidth)
+	localFlags := flagRows(cmd.LocalFlags())
+	inheritedFlags := flagRows(cmd.InheritedFlags())
 
 	var sb strings.Builder
 
@@ -64,11 +64,12 @@ func RenderTreeUsage(cmd *cobra.Command, cat TechCatalog, opt TreeOptions) strin
 	// only place a user who still has it scripted can be warned before running it.
 	// The wording is the caller's, exactly as cobra prints it at run time.
 	if cmd.Deprecated != "" {
-		sb.WriteString(fmt.Sprintf("Deprecated: %s\n\n", strings.TrimSpace(cmd.Deprecated)))
+		sb.WriteString(wrapProse(fmt.Sprintf("Deprecated: %s", strings.TrimSpace(cmd.Deprecated)), opt.TerminalWidth))
+		sb.WriteString("\n\n")
 	}
 
-	sb.WriteString("Usage:\n  ")
-	sb.WriteString(usageLine(cmd, opt.HideGeneratedCommands))
+	sb.WriteString("Usage:\n")
+	sb.WriteString(wrapProse("  "+usageLine(cmd, opt.HideGeneratedCommands), opt.TerminalWidth))
 	sb.WriteString("\n")
 
 	// The arguments block, the command tree, and the environment variables block
@@ -82,53 +83,59 @@ func RenderTreeUsage(cmd *cobra.Command, cat TechCatalog, opt TreeOptions) strin
 	descStartCol := descStartColumn(opt, args, tree, envs)
 
 	if len(args) > 0 {
-		sb.WriteString("\nArguments:\n")
+		writeHeading(&sb, "Arguments:", opt.TerminalWidth)
 		sb.WriteString(renderLabelRows(args, descStartCol, opt, opt.TerminalWidth))
 	}
 
 	treeStr := renderLabelRows(tree, descStartCol, opt, opt.TerminalWidth)
 	if treeStr != "" {
-		sb.WriteString("\nAvailable Commands:\n")
+		writeHeading(&sb, "Available Commands:", opt.TerminalWidth)
 		sb.WriteString(treeStr)
 	}
 
 	if len(envs) > 0 {
-		sb.WriteString("\nEnvironment Variables:\n")
+		writeHeading(&sb, "Environment Variables:", opt.TerminalWidth)
 		sb.WriteString(renderLabelRows(envs, descStartCol, opt, opt.TerminalWidth))
 	}
 
 	// Flags local to this command, then those inherited from its parents.
-	if strings.TrimRight(localFlagUsages, "\n") != "" {
-		sb.WriteString("\nFlags:\n")
-		sb.WriteString(localFlagUsages)
+	if len(localFlags) > 0 {
+		writeHeading(&sb, "Flags:", opt.TerminalWidth)
+		sb.WriteString(renderFlagRows(localFlags, opt.TerminalWidth))
 	}
-	if strings.TrimRight(inheritedFlagUsages, "\n") != "" {
-		sb.WriteString("\nGlobal Flags:\n")
-		sb.WriteString(inheritedFlagUsages)
+	if len(inheritedFlags) > 0 {
+		writeHeading(&sb, "Global Flags:", opt.TerminalWidth)
+		sb.WriteString(renderFlagRows(inheritedFlags, opt.TerminalWidth))
 	}
 
 	quickstartStr := renderQuickstart(info.Quickstart, opt, opt.TerminalWidth)
 	if quickstartStr != "" {
-		sb.WriteString("\nQuickstart:\n")
+		writeHeading(&sb, "Quickstart:", opt.TerminalWidth)
 		sb.WriteString(quickstartStr)
 	}
 
 	if cmd.Example != "" {
-		sb.WriteString("\nExamples:\n")
-		sb.WriteString(strings.TrimRight(cmd.Example, "\n"))
+		writeHeading(&sb, "Examples:", opt.TerminalWidth)
+		sb.WriteString(wrapProse(strings.TrimRight(cmd.Example, "\n"), opt.TerminalWidth))
 		sb.WriteString("\n")
 	}
 
 	if treeStr != "" {
-		// The one sentence on the screen. It is wrapped rather than clipped like the
-		// descriptions above it, because the end of it is the instruction.
 		hint := fmt.Sprintf("Use %q for more information about a command.", cmd.CommandPath()+" [command] --help")
 		sb.WriteString("\n")
-		sb.WriteString(wrapWords(hint, opt.TerminalWidth))
+		sb.WriteString(wrapProse(hint, opt.TerminalWidth))
 		sb.WriteString("\n")
 	}
 
-	return clipHumanLines(sb.String(), opt.TerminalWidth)
+	return trimTrailingSpace(sb.String())
+}
+
+// writeHeading writes a section heading after the blank line that separates it
+// from the section above.
+func writeHeading(sb *strings.Builder, heading string, termWidth int) {
+	sb.WriteString("\n")
+	sb.WriteString(wrapProse(heading, termWidth))
+	sb.WriteString("\n")
 }
 
 // usageLine returns cobra's usage line for cmd, with " [command]" appended when
@@ -146,41 +153,20 @@ func usageLine(cmd *cobra.Command, hideGenerated bool) string {
 	return line
 }
 
-const quickstartIndent = "  "
+const (
+	quickstartIndent = "  "
+	quickstartMarker = "# "
+)
 
 // renderQuickstart renders quickstart items with commands indented and inline
 // comments aligned to a shared column and prefixed with "# ".
 func renderQuickstart(items []QuickstartItem, opt TreeOptions, termWidth int) string {
-	if len(items) == 0 {
-		return ""
-	}
-
+	rows := make([]labelRow, 0, len(items))
 	widest := 0
 	for _, item := range items {
-		if w := runewidth.StringWidth(quickstartIndent + item.Command); w > widest {
-			widest = w
-		}
+		label := quickstartIndent + item.Command
+		widest = max(widest, runewidth.StringWidth(label))
+		rows = append(rows, labelRow{label: label, desc: cleanQuickstartComment(item.Comment), marker: quickstartMarker})
 	}
-
-	commentCol := widest + opt.MinPadding
-
-	var sb strings.Builder
-	for _, item := range items {
-		cmdStr := quickstartIndent + item.Command
-		clean := cleanQuickstartComment(item.Comment)
-		if clean == "" {
-			sb.WriteString(cmdStr)
-			sb.WriteString("\n")
-			continue
-		}
-
-		comment := "# " + clean
-		padLen := commentCol - runewidth.StringWidth(cmdStr)
-		sb.WriteString(cmdStr)
-		sb.WriteString(strings.Repeat(" ", padLen))
-		sb.WriteString(clipDescription(comment, commentCol, termWidth))
-		sb.WriteString("\n")
-	}
-
-	return sb.String()
+	return renderLabelRows(rows, widest+opt.MinPadding, opt, termWidth)
 }

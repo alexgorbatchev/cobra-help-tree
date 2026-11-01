@@ -125,25 +125,24 @@ func TestFormatCommandTreeAlignsByDisplayWidth(t *testing.T) {
 	}
 }
 
-func TestFormatCommandTreeTruncatesByDisplayWidth(t *testing.T) {
+func TestFormatCommandTreeWrapsByDisplayWidth(t *testing.T) {
 	const termWidth = 50
+	wide := strings.TrimSpace(strings.Repeat("日日日 ", 20))
 
 	root := &cobra.Command{Use: "app", Short: "App"}
-	// 40 ideographs occupy 80 columns; truncating by rune count leaves twice the
-	// intended number of cells and overruns the terminal.
-	root.AddCommand(leafCommand("wide", strings.Repeat("日", 40)))
+	// Each ideograph occupies two columns, so wrapping by rune count overruns the
+	// terminal. No fixture text contains dots, so any here came from the library.
+	root.AddCommand(leafCommand("wide", wide))
 	root.AddCommand(leafCommand("narrow", strings.Repeat("x", 80)))
 
 	tree := FormatCommandTree(root, TreeOptions{TerminalWidth: termWidth})
 
-	lines := strings.Split(strings.TrimRight(tree, "\n"), "\n")
-	for _, line := range lines {
-		if w := runewidth.StringWidth(line); w > termWidth {
-			t.Errorf("line occupies %d columns, exceeding terminal width %d: %q", w, termWidth, line)
-		}
-		if !strings.HasSuffix(line, "...") {
-			t.Errorf("expected an over-long description to be clipped with an ellipsis: %q", line)
-		}
+	assertWrappedWhole(t, tree, termWidth, wide)
+	if line := lineWith(t, tree, "xxx"); strings.Trim(line, " │") != strings.Repeat("x", 80) {
+		t.Errorf("a word wider than the terminal needs a whole line of its own: %q", line)
+	}
+	if strings.Contains(tree, "...") {
+		t.Errorf("the library added an ellipsis:\n%s", tree)
 	}
 }
 
@@ -178,7 +177,7 @@ func TestRenderersAgreeOnVisibleSubcommands(t *testing.T) {
 	}{
 		{"tree", FormatCommandTree(root, TreeOptions{TerminalWidth: 200}), want},
 		{"usage", RenderTreeUsage(root, nil, TreeOptions{TerminalWidth: 200}), want},
-		{"agent", RenderAgentHelp(root, nil, AgentOptions{}), want},
+		{"agent", RenderAgentHelp(root, nil), want},
 	}
 
 	for _, tt := range screens {
@@ -227,7 +226,7 @@ func TestHideGeneratedCommands(t *testing.T) {
 	// lives on TreeOptions alone.
 	t.Run("agent output keeps reporting the whole interface", func(t *testing.T) {
 		want := []string{"bash", "completion", "fish", "powershell", "visible", "zsh"}
-		if got := listedCommands(RenderAgentHelp(root, nil, AgentOptions{})); !slices.Equal(got, want) {
+		if got := listedCommands(RenderAgentHelp(root, nil)); !slices.Equal(got, want) {
 			t.Errorf("agent screen lists %v, want %v", got, want)
 		}
 	})

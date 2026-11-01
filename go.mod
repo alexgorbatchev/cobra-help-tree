@@ -1,4 +1,4 @@
-module github.com/alexgorbatchev/cobra-help-tree/v3
+module github.com/alexgorbatchev/cobra-help-tree/v4
 
 go 1.26.2
 

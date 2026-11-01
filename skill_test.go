@@ -215,7 +215,7 @@ func TestSkillCommandIsListedInBothModes(t *testing.T) {
 
 	screens := map[string]string{
 		"tree":  FormatCommandTree(root, TreeOptions{TerminalWidth: 200}),
-		"agent": RenderAgentHelp(root, nil, AgentOptions{}),
+		"agent": RenderAgentHelp(root, nil),
 	}
 	for name, screen := range screens {
 		if !slices.Contains(listedCommands(screen), "skill") {
@@ -246,7 +246,7 @@ func TestHideGeneratedCommandsHidesTheSkillCommandFromHumanScreens(t *testing.T)
 	}
 
 	t.Run("agent output keeps listing it", func(t *testing.T) {
-		if got := listedCommands(RenderAgentHelp(root, nil, AgentOptions{})); !slices.Contains(got, "skill") {
+		if got := listedCommands(RenderAgentHelp(root, nil)); !slices.Contains(got, "skill") {
 			t.Errorf("agent screen lists %v, want the skill command among them", got)
 		}
 	})
@@ -323,16 +323,6 @@ func TestAgentHelpStartsWithTheSkillAlert(t *testing.T) {
 	}
 }
 
-func TestSkillAlertIsNeverClipped(t *testing.T) {
-	// A clipped alert would cut the command it tells the agent to run.
-	root := setupWithSkill(t)
-
-	out := RenderAgentHelp(root, nil, AgentOptions{MaxLineWidth: 20})
-	if !strings.HasPrefix(out, sampleSkillAlert) {
-		t.Errorf("MaxLineWidth clipped the alert:\n%s", out)
-	}
-}
-
 func TestSkillAlertIsAbsentWithoutTheSkillCommand(t *testing.T) {
 	t.Setenv("AGENT", "1")
 
@@ -351,7 +341,7 @@ func TestSkillAlertIsAbsentWithoutTheSkillCommand(t *testing.T) {
 		// shares the name makes no such promise.
 		root := buildSampleCommandHierarchy()
 		root.AddCommand(leafCommand("skill", "Manage skills"))
-		if out := RenderAgentHelp(root, nil, AgentOptions{}); strings.Contains(out, "ALERT") {
+		if out := RenderAgentHelp(root, nil); strings.Contains(out, "ALERT") {
 			t.Errorf("alert printed for a skill command this library did not add:\n%s", out)
 		}
 	})

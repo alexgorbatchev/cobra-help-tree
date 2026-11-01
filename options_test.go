@@ -5,23 +5,6 @@ import (
 	"testing"
 )
 
-func TestAgentOptionsValidate(t *testing.T) {
-	if err := (AgentOptions{}).Validate(); err != nil {
-		t.Errorf("zero AgentOptions should be valid, got: %v", err)
-	}
-	if err := (AgentOptions{MaxLineWidth: 80}).Validate(); err != nil {
-		t.Errorf("positive MaxLineWidth should be valid, got: %v", err)
-	}
-
-	err := AgentOptions{MaxLineWidth: -1}.Validate()
-	if err == nil {
-		t.Fatal("expected a negative MaxLineWidth to be rejected")
-	}
-	if !strings.Contains(err.Error(), "MaxLineWidth") {
-		t.Errorf("error %q does not name the offending field", err)
-	}
-}
-
 func TestHelpOptionsValidateDelegatesToEachPart(t *testing.T) {
 	if err := (HelpOptions{}).Validate(); err != nil {
 		t.Errorf("zero HelpOptions should be valid, got: %v", err)
@@ -32,14 +15,6 @@ func TestHelpOptionsValidateDelegatesToEachPart(t *testing.T) {
 		t.Fatal("expected HelpOptions.Validate to surface the nested TreeOptions error")
 	}
 	if !strings.Contains(err.Error(), "MinLabelWidth") {
-		t.Errorf("error %q does not name the offending field", err)
-	}
-
-	err = HelpOptions{Agent: AgentOptions{MaxLineWidth: -3}}.Validate()
-	if err == nil {
-		t.Fatal("expected HelpOptions.Validate to surface the nested AgentOptions error")
-	}
-	if !strings.Contains(err.Error(), "MaxLineWidth") {
 		t.Errorf("error %q does not name the offending field", err)
 	}
 

@@ -4,16 +4,35 @@ import (
 	"strings"
 
 	"github.com/mattn/go-runewidth"
+	"github.com/spf13/pflag"
 )
 
-// ellipsis marks a description clipped to fit the terminal width.
-const ellipsis = "..."
+const (
+	// minDescriptionCells is the narrowest description column worth keeping. Below
+	// it a description reads as a stack of single words, so it moves under its label.
+	minDescriptionCells = 20
+	// stackedDescIndent indents a description moved under its label.
+	stackedDescIndent = "    "
+	// labelHangIndent indents the continuation of a label wider than the terminal.
+	labelHangIndent = "  "
 
-// labelRow is one line of a two-column block: a label such as a tree branch or an
-// argument name, and the description that follows it.
+	// flagPadding and flagRail match pflag's layout: three cells after the widest
+	// flag, and a label that starts at most six cells in.
+	flagPadding = 3
+	flagRail    = "    "
+)
+
+// labelRow is one entry of a two-column block: a label such as a tree branch or
+// an argument name, and the description that follows it.
 type labelRow struct {
 	label string
 	desc  string
+	// rail starts every continuation line, so a tree's branch lines stay unbroken
+	// beside a description that wraps.
+	rail string
+	// marker opens every description line, so a wrapped quickstart comment stays a
+	// comment on each line.
+	marker string
 }
 
 // descStartColumn returns the column at which every description on one screen
@@ -36,69 +55,100 @@ func descStartColumn(opt TreeOptions, rowSets ...[]labelRow) int {
 }
 
 // renderLabelRows renders rows as a two-column block whose descriptions start at
-// descStartCol. It is the single alignment rule shared by the command tree and
-// the arguments block.
+// descStartCol. It is the single alignment rule shared by every block of a screen.
 //
-// opt must already be resolved. A termWidth of zero or less disables clipping,
+// opt must already be resolved. A termWidth of zero or less disables wrapping,
 // which is what a non-terminal stdout reports.
 func renderLabelRows(rows []labelRow, descStartCol int, opt TreeOptions, termWidth int) string {
-	if len(rows) == 0 {
-		return ""
-	}
-
 	var sb strings.Builder
 	for _, r := range rows {
-		sb.WriteString(r.label)
+		sb.WriteString(r.render(descStartCol, opt.MinPadding, termWidth))
+	}
+	return sb.String()
+}
 
-		if r.desc != "" {
-			padLen := descStartCol - runewidth.StringWidth(r.label)
-			if padLen < opt.MinPadding {
-				padLen = opt.MinPadding
-			}
-			sb.WriteString(strings.Repeat(" ", padLen))
-			sb.WriteString(clipDescription(r.desc, descStartCol, termWidth))
+// render lays out one row. The description stays in its column while the column
+// is wide enough to read, and otherwise moves under the label. A label that wraps
+// also moves it, since no single line then ends where the column starts.
+func (r labelRow) render(descStartCol, padding, termWidth int) string {
+	indent, body := splitIndent(r.label)
+	labelLines := wrapWords(indent, body, r.rail+labelHangIndent, termWidth)
+	if r.desc == "" {
+		return joinLines(labelLines)
+	}
+
+	isStacked := termWidth > 0 && (termWidth-descStartCol < minDescriptionCells || len(labelLines) > 1)
+	if isStacked {
+		prefix := r.rail + stackedDescIndent + r.marker
+		return joinLines(labelLines) + joinLines(r.wrapDesc(prefix, prefix, termWidth))
+	}
+
+	label := labelLines[len(labelLines)-1]
+	padLen := max(descStartCol-runewidth.StringWidth(label), padding)
+	railPad := max(descStartCol-runewidth.StringWidth(r.rail), 0)
+	first := label + strings.Repeat(" ", padLen) + r.marker
+	cont := r.rail + strings.Repeat(" ", railPad) + r.marker
+	return joinLines(r.wrapDesc(first, cont, termWidth))
+}
+
+// wrapDesc wraps the description line by line, keeping the line breaks its author
+// wrote. Only the first line of the first paragraph starts with first.
+func (r labelRow) wrapDesc(first, cont string, termWidth int) []string {
+	var lines []string
+	start := first
+	for _, line := range strings.Split(r.desc, "\n") {
+		if termWidth > 0 {
+			line = expandTabs(line)
 		}
+		lines = append(lines, wrapWords(start, line, cont, termWidth)...)
+		start = cont
+	}
+	return lines
+}
+
+// joinLines ends each line with a newline. Trimming here keeps a line that holds
+// only a rail or padding from ending in spaces.
+func joinLines(lines []string) string {
+	var sb strings.Builder
+	for _, line := range lines {
+		sb.WriteString(strings.TrimRight(line, " "))
 		sb.WriteString("\n")
 	}
-
-	return clipHumanLines(sb.String(), termWidth)
+	return sb.String()
 }
 
-// wrapWords breaks text between words so that no line is wider than termWidth
-// cells. A word wider than termWidth keeps a line to itself, since breaking
-// inside it would change what it says. A termWidth of zero or less returns text
-// unchanged, which is what a non-terminal stdout reports.
-func wrapWords(text string, termWidth int) string {
-	if termWidth <= 0 || runewidth.StringWidth(text) <= termWidth {
-		return text
-	}
-
-	var lines []string
-	line := ""
-	for _, word := range strings.Fields(text) {
-		switch {
-		case line == "":
-			line = word
-		case runewidth.StringWidth(line)+1+runewidth.StringWidth(word) <= termWidth:
-			line += " " + word
-		default:
-			lines = append(lines, line)
-			line = word
+// flagRows turns a flag set into rows of a two-column block. Each flag's text is
+// pflag's own, read from a one-flag set, because its name, type and default
+// formatting live in unexported functions that a copy here would drift from.
+func flagRows(flags *pflag.FlagSet) []labelRow {
+	var rows []labelRow
+	flags.VisitAll(func(f *pflag.Flag) {
+		if f.Hidden {
+			return
 		}
-	}
-	return strings.Join(append(lines, line), "\n")
+		probe := *f
+		single := pflag.NewFlagSet("", pflag.ContinueOnError)
+		single.AddFlag(&probe)
+
+		indent, body := splitIndent(strings.TrimRight(single.FlagUsagesWrapped(0), "\n"))
+		label, desc, _ := strings.Cut(body, "  ")
+		rows = append(rows, labelRow{label: indent + label, desc: dedentLines(desc), rail: flagRail})
+	})
+	return rows
 }
 
-// clipDescription truncates a description that would run past termWidth when it
-// starts at startCol, so a long description never wraps and breaks the column.
-func clipDescription(desc string, startCol, termWidth int) string {
-	if termWidth <= 0 || startCol >= termWidth {
-		return desc
+// renderFlagRows renders one flag block. Each block sets its own column, as
+// pflag's does, because flag labels are much wider than the screen's other labels.
+func renderFlagRows(rows []labelRow, termWidth int) string {
+	opt := TreeOptions{MinPadding: flagPadding}
+	return renderLabelRows(rows, descStartColumn(opt, rows), opt, termWidth)
+}
+
+// dedentLines strips the column padding pflag puts on a multi-line usage string.
+func dedentLines(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
 	}
-	maxDescCells := termWidth - startCol
-	// Below four cells there is no room for content plus the ellipsis.
-	if maxDescCells <= runewidth.StringWidth(ellipsis) {
-		return desc
-	}
-	return runewidth.Truncate(desc, maxDescCells, ellipsis)
+	return strings.Join(lines, "\n")
 }

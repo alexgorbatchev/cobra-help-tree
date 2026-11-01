@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mattn/go-runewidth"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -13,12 +12,12 @@ func TestRenderAgentHelp(t *testing.T) {
 	root := buildSampleCommandHierarchy()
 
 	// 1. Nil check
-	if got := RenderAgentHelp(nil, nil, AgentOptions{}); got != "" {
+	if got := RenderAgentHelp(nil, nil); got != "" {
 		t.Errorf("expected empty string for nil command, got %q", got)
 	}
 
 	// 2. Default agent output
-	agentOut := RenderAgentHelp(root, nil, AgentOptions{})
+	agentOut := RenderAgentHelp(root, nil)
 	if !strings.Contains(agentOut, "command: app") || !strings.Contains(agentOut, "summary: Sample CLI application") {
 		t.Errorf("unexpected agent help output:\n%s", agentOut)
 	}
@@ -40,7 +39,7 @@ func TestRenderAgentHelp(t *testing.T) {
 		},
 	}
 
-	catOut := RenderAgentHelp(root, catalog, AgentOptions{})
+	catOut := RenderAgentHelp(root, catalog)
 	if !strings.Contains(catOut, "summary: Overridden Summary") || !strings.Contains(catOut, "mutates_db: true") {
 		t.Errorf("techCatalog not reflected in agent output:\n%s", catOut)
 	}
@@ -89,7 +88,7 @@ func TestRenderAgentHelpListsTheWholeSubtree(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out := RenderAgentHelp(findCommand(t, root, tt.path), nil, AgentOptions{})
+			out := RenderAgentHelp(findCommand(t, root, tt.path), nil)
 			if !strings.Contains(out, tt.want) {
 				t.Errorf("agent help does not list the subtree as\n%s\ngot:\n%s", tt.want, out)
 			}
@@ -97,7 +96,7 @@ func TestRenderAgentHelpListsTheWholeSubtree(t *testing.T) {
 	}
 
 	t.Run("a leaf has no subcommands block", func(t *testing.T) {
-		out := RenderAgentHelp(findCommand(t, root, "app playlist list"), nil, AgentOptions{})
+		out := RenderAgentHelp(findCommand(t, root, "app playlist list"), nil)
 		if strings.Contains(out, "subcommands:") {
 			t.Errorf("a leaf command reported subcommands:\n%s", out)
 		}
@@ -105,20 +104,12 @@ func TestRenderAgentHelpListsTheWholeSubtree(t *testing.T) {
 
 	t.Run("a nested command takes its summary from the catalog", func(t *testing.T) {
 		catalog := TechCatalog{"app playlist track add": TechInfo{Summary: "Catalog summary for add"}}
-		out := RenderAgentHelp(root, catalog, AgentOptions{})
+		out := RenderAgentHelp(root, catalog)
 		if !strings.Contains(out, "      - add <pl|id> <tr|id|path...>: Catalog summary for add\n") {
 			t.Errorf("catalog summary did not reach a nested subcommand:\n%s", out)
 		}
 	})
 
-	t.Run("a clipped nested entry keeps its name", func(t *testing.T) {
-		const maxWidth = 24
-		out := RenderAgentHelp(root, nil, AgentOptions{MaxLineWidth: maxWidth})
-		want := "    - list: Display a" + ellipsis + "\n"
-		if !strings.Contains(out, want) {
-			t.Errorf("nested entry was not clipped to %d cells with its name intact, want %q:\n%s", maxWidth, want, out)
-		}
-	})
 }
 
 func TestRenderAgentHelpUsageLineAdvertisesSubcommands(t *testing.T) {
@@ -140,7 +131,7 @@ func TestRenderAgentHelpUsageLineAdvertisesSubcommands(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := findCommand(t, root, tt.path)
 
-			agent := RenderAgentHelp(cmd, nil, AgentOptions{})
+			agent := RenderAgentHelp(cmd, nil)
 			if !strings.Contains(agent, "\n"+tt.want) {
 				t.Errorf("agent help does not carry %q:\n%s", tt.want, agent)
 			}
@@ -167,7 +158,7 @@ func TestRenderAgentHelpStatesOnlyDefaultsThatAreSet(t *testing.T) {
 	root.Flags().Int("workers", 4, "Parallel workers")
 	root.Flags().Bool("color", true, "Colour the output")
 
-	out := RenderAgentHelp(root, nil, AgentOptions{})
+	out := RenderAgentHelp(root, nil)
 
 	for _, want := range []string{
 		"  --force bool: Force it\n",
@@ -200,14 +191,14 @@ func TestRenderAgentHelpIncludesPersistentAndInheritedFlags(t *testing.T) {
 	root.AddCommand(child)
 
 	t.Run("own persistent flag on the root", func(t *testing.T) {
-		out := RenderAgentHelp(root, nil, AgentOptions{})
+		out := RenderAgentHelp(root, nil)
 		if !strings.Contains(out, "--config") {
 			t.Errorf("persistent flag missing from agent output:\n%s", out)
 		}
 	})
 
 	t.Run("inherited flag on a subcommand", func(t *testing.T) {
-		out := RenderAgentHelp(child, nil, AgentOptions{})
+		out := RenderAgentHelp(child, nil)
 		if !strings.Contains(out, "--force") {
 			t.Errorf("local flag missing from agent output:\n%s", out)
 		}
@@ -223,8 +214,8 @@ func TestRenderAgentHelpIncludesPersistentAndInheritedFlags(t *testing.T) {
 		fresh := &cobra.Command{Use: "app", Short: "App"}
 		fresh.PersistentFlags().String("token", "", "API token")
 
-		first := RenderAgentHelp(fresh, nil, AgentOptions{})
-		second := RenderAgentHelp(fresh, nil, AgentOptions{})
+		first := RenderAgentHelp(fresh, nil)
+		second := RenderAgentHelp(fresh, nil)
 		if first != second {
 			t.Errorf("render is not idempotent:\n--- first ---\n%s\n--- second ---\n%s", first, second)
 		}
@@ -237,7 +228,7 @@ func TestRenderAgentHelpIncludesPersistentAndInheritedFlags(t *testing.T) {
 		freshChild := &cobra.Command{Use: "child", Short: "Child"}
 		fresh.AddCommand(freshChild)
 
-		agent := RenderAgentHelp(freshChild, nil, AgentOptions{})
+		agent := RenderAgentHelp(freshChild, nil)
 		human := RenderTreeHelp(freshChild, nil, TreeOptions{})
 		if strings.Contains(human, "--token") != strings.Contains(agent, "--token") {
 			t.Errorf("renderers disagree on --token\n--- agent ---\n%s\n--- human ---\n%s", agent, human)
@@ -260,7 +251,7 @@ func TestRenderersReportPflagGlobals(t *testing.T) {
 	root.Flags().String("declared", "", "Declared by the author")
 
 	human := RenderTreeHelp(root, nil, TreeOptions{TerminalWidth: 200})
-	agent := RenderAgentHelp(root, nil, AgentOptions{})
+	agent := RenderAgentHelp(root, nil)
 
 	for name, out := range map[string]string{"human": human, "agent": agent} {
 		if !strings.Contains(out, "--declared") {
@@ -272,123 +263,71 @@ func TestRenderersReportPflagGlobals(t *testing.T) {
 	}
 }
 
-func TestRenderAgentHelpIsUnclippedByDefault(t *testing.T) {
-	// The agent-mode contract is full untruncated content, so neither a narrow
-	// terminal nor $COLUMNS may clip it. Only an explicit MaxLineWidth can.
-	t.Setenv("COLUMNS", "20")
+func TestRenderAgentHelpIsAlwaysComplete(t *testing.T) {
+	// The agent-mode contract is full content, so no terminal size may touch it.
+	long := strings.Repeat("word ", 200)
+	root := &cobra.Command{Use: "app", Short: long, Run: func(*cobra.Command, []string) {}}
+
 	withNonTerminalStdout(t)
-
-	long := strings.Repeat("x", 300)
-	root := &cobra.Command{Use: "app", Short: long}
-
-	out := RenderAgentHelp(root, nil, AgentOptions{})
-	if !strings.Contains(out, long) {
-		t.Errorf("agent output was clipped without an explicit MaxLineWidth:\n%s", out)
+	t.Setenv("COLUMNS", "")
+	want := RenderAgentHelp(root, nil)
+	if !strings.Contains(want, strings.TrimSpace(long)) {
+		t.Errorf("agent output lost content:\n%s", want)
 	}
-	if strings.Contains(out, ellipsis) {
-		t.Errorf("agent output contains an ellipsis by default:\n%s", out)
+	for _, columns := range []string{"1", "20", "80", "500"} {
+		t.Setenv("COLUMNS", columns)
+		if got := RenderAgentHelp(root, nil); got != want {
+			t.Errorf("COLUMNS=%s changed agent output:\n%s", columns, got)
+		}
 	}
 }
 
-func TestRenderAgentHelpMaxLineWidth(t *testing.T) {
-	const maxWidth = 40
+func TestRenderAgentHelpKeepsEveryLineParseable(t *testing.T) {
+	// Cobra's generated completion help is the input no consumer can edit: blank
+	// lines, headings and tab-indented commands.
+	root := &cobra.Command{Use: "app", Run: func(*cobra.Command, []string) {}}
+	root.Flags().String("mode", "", "first line\n\tsecond line")
+	root.AddCommand(leafCommand("child", "Child"))
+	root.InitDefaultCompletionCmd()
+	bash := findCommand(t, root, "app completion bash")
+	catalog := TechCatalog{"app": {
+		Summary:     "one\ntwo",
+		Description: "three\n\n\tfour",
+		Args:        []ArgSpec{{Name: "<a>", Description: "five\nsix"}},
+		Metadata:    map[string]string{"key": "seven\neight"},
+	}}
 
-	root := &cobra.Command{Use: "app", Short: strings.Repeat("x", 300)}
-	catalog := TechCatalog{
-		"app": TechInfo{
-			// A wide-character value confirms clipping counts cells, not runes.
-			Metadata: map[string]string{"note": strings.Repeat("日", 60)},
-		},
-	}
-
-	out := RenderAgentHelp(root, catalog, AgentOptions{MaxLineWidth: maxWidth})
-
-	// Every key in this fixture is narrow enough to leave room for a value, so
-	// every line fits. The case where a key is too wide to clip around is covered
-	// by TestRenderAgentHelpClipNeverStrandsAKey.
-	var clipped int
-	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-		if w := runewidth.StringWidth(line); w > maxWidth {
-			t.Errorf("line occupies %d cells, exceeding MaxLineWidth %d: %q", w, maxWidth, line)
+	screens := map[string]string{"generated": RenderAgentHelp(bash, nil), "catalog": RenderAgentHelp(root, catalog)}
+	for name, out := range screens {
+		if strings.Contains(out, "\t") {
+			t.Errorf("%s: raw tab in agent output:\n%s", name, out)
 		}
-		if strings.HasSuffix(line, ellipsis) {
-			clipped++
+		if strings.Contains(out, "\n\n") {
+			t.Errorf("%s: blank line in agent output:\n%s", name, out)
 		}
-	}
-	if clipped < 2 {
-		t.Errorf("expected the long summary and the wide metadata value to be clipped, got %d clipped lines:\n%s", clipped, out)
-	}
-}
-
-func TestRenderAgentHelpClipNeverStrandsAKey(t *testing.T) {
-	// Agent output is parsed by machine, so clipping must not leave a key whose
-	// value is nothing but an ellipsis: that reads as a field while carrying no
-	// recoverable data. Keys too wide to leave room for a value stay unclipped.
-	const maxWidth = 24
-	longValue := strings.Repeat("v", 80)
-
-	root := &cobra.Command{Use: "app", Short: "App"}
-	catalog := TechCatalog{
-		"app": TechInfo{
-			Metadata: map[string]string{
-				"note":                          longValue, // room for a value
-				"dangling_key_here":             longValue, // key + ellipsis exactly fills the budget
-				"a_very_long_metadata_key_name": longValue, // key alone overruns the budget
-			},
-		},
-	}
-
-	out := RenderAgentHelp(root, catalog, AgentOptions{MaxLineWidth: maxWidth})
-
-	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-		if !strings.HasSuffix(line, ellipsis) {
-			continue
-		}
-		sep := strings.Index(line, ": ")
-		if sep < 0 {
-			t.Errorf("clipped a line carrying no key: %q", line)
-			continue
-		}
-		value := strings.TrimSuffix(line[sep+2:], ellipsis)
-		if strings.TrimSpace(value) == "" {
-			t.Errorf("clipping stranded key %q with no value: %q", line[:sep], line)
+		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+			isIndented := strings.HasPrefix(line, agentListIndent)
+			if _, _, isKey := strings.Cut(line, ":"); !isKey && !isIndented {
+				t.Errorf("%s: line is neither a key nor indented: %q", name, line)
+			}
 		}
 	}
 
-	// The two wide keys keep their full value rather than becoming dangling keys.
-	for _, key := range []string{"dangling_key_here", "a_very_long_metadata_key_name"} {
-		want := "  " + key + ": " + longValue
-		if !strings.Contains(out, want) {
-			t.Errorf("expected %q to stay unclipped, got:\n%s", key, out)
+	for _, want := range []string{
+		"summary: one\n  two\n",
+		"description: three\n  four\n",
+		"  - <a>: five\n    six\n",
+		"  key: seven\n    eight\n",
+		"  --mode string: first line\n    second line\n",
+	} {
+		if !strings.Contains(screens["catalog"], want) {
+			t.Errorf("missing %q in:\n%s", want, screens["catalog"])
 		}
 	}
 
-	// A key with room to spare is still clipped, so the option keeps working.
-	noteClipped := false
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "  note: ") {
-			noteClipped = strings.HasSuffix(line, ellipsis) && runewidth.StringWidth(line) <= maxWidth
-		}
-	}
-	if !noteClipped {
-		t.Errorf("expected the narrow key to be clipped within %d cells:\n%s", maxWidth, out)
-	}
-}
-
-func TestRenderAgentHelpClipPreservesBlockHeaders(t *testing.T) {
-	// A block opener carries no value to shorten, so clipping one would destroy
-	// the structure of the document rather than trim a field. Even an absurdly
-	// narrow MaxLineWidth must leave these intact.
-	root := &cobra.Command{Use: "app", Short: "App"}
-	root.Flags().Bool("x", false, "X")
-	root.AddCommand(leafCommand("sub", "Sub"))
-	catalog := TechCatalog{"app": TechInfo{Metadata: map[string]string{"k": "v"}}}
-
-	out := RenderAgentHelp(root, catalog, AgentOptions{MaxLineWidth: 6})
-
-	for _, header := range []string{"metadata:", "subcommands:", "flags:"} {
-		if !strings.Contains(out, "\n"+header+"\n") {
-			t.Errorf("block header %q was clipped away:\n%s", header, out)
+	for _, word := range strings.Fields(bash.Long) {
+		if !strings.Contains(screens["generated"], word) {
+			t.Errorf("generated help lost %q", word)
 		}
 	}
 }
@@ -407,7 +346,7 @@ func TestRenderAgentHelpMetadataIsNested(t *testing.T) {
 		},
 	}
 
-	out := RenderAgentHelp(root, catalog, AgentOptions{})
+	out := RenderAgentHelp(root, catalog)
 
 	if !strings.Contains(out, "\nmetadata:\n") {
 		t.Fatalf("expected a nested metadata: block, got:\n%s", out)
@@ -456,13 +395,13 @@ func TestRenderAgentHelpMetadataIsDeterministic(t *testing.T) {
 	}
 
 	root := buildSampleCommandHierarchy()
-	first := RenderAgentHelp(root, catalog, AgentOptions{})
+	first := RenderAgentHelp(root, catalog)
 
 	// Go randomizes map iteration per range statement, so repeated renders of the
 	// same input surface any ordering instability with near certainty.
 	const renders = 50
 	for i := 1; i < renders; i++ {
-		if got := RenderAgentHelp(root, catalog, AgentOptions{}); got != first {
+		if got := RenderAgentHelp(root, catalog); got != first {
 			t.Fatalf("render %d differs from render 0:\n--- first ---\n%s\n--- got ---\n%s", i, first, got)
 		}
 	}
@@ -490,7 +429,7 @@ func TestRenderAgentHelpRendersArguments(t *testing.T) {
 		}},
 	}
 
-	out := RenderAgentHelp(create, cat, AgentOptions{})
+	out := RenderAgentHelp(create, cat)
 
 	want := "args:\n  - <name>: Name of the new playlist\n  - [parent]\n"
 	if !strings.Contains(out, want) {
@@ -509,7 +448,7 @@ func TestRenderAgentHelpReportsValidArgsSeparately(t *testing.T) {
 	}
 	cat := TechCatalog{"create": TechInfo{Args: []ArgSpec{{Name: "<name>", Description: "Name of the new playlist"}}}}
 
-	out := RenderAgentHelp(cmd, cat, AgentOptions{})
+	out := RenderAgentHelp(cmd, cat)
 
 	if strings.Contains(out, "\t") {
 		t.Errorf("agent output leaks a raw tab from ValidArgs:\n%q", out)
@@ -531,13 +470,13 @@ func TestRenderAgentHelpReportsDeprecation(t *testing.T) {
 		Run:        func(*cobra.Command, []string) {},
 	}
 
-	out := RenderAgentHelp(old, nil, AgentOptions{})
+	out := RenderAgentHelp(old, nil)
 	if want := "deprecated: use \"app new\" instead\n"; !strings.Contains(out, want) {
 		t.Errorf("agent output missing %q:\n%s", want, out)
 	}
 
 	current := &cobra.Command{Use: "new", Short: "The replacement", Run: func(*cobra.Command, []string) {}}
-	if got := RenderAgentHelp(current, nil, AgentOptions{}); strings.Contains(got, "deprecated") {
+	if got := RenderAgentHelp(current, nil); strings.Contains(got, "deprecated") {
 		t.Errorf("a command that is not deprecated must carry no deprecated key:\n%s", got)
 	}
 }
@@ -553,7 +492,7 @@ func TestRenderAgentHelpRendersEnvironmentVariables(t *testing.T) {
 		},
 	}
 
-	out := RenderAgentHelp(root, catalog, AgentOptions{})
+	out := RenderAgentHelp(root, catalog)
 	want := "env:\n  - APP_TOKEN: Bearer token for API access\n  - APP_PORT: Port to listen on\n"
 	if !strings.Contains(out, want) {
 		t.Errorf("agent output missing env block:\nwant:\n%s\ngot:\n%s", want, out)
@@ -572,36 +511,10 @@ func TestRenderAgentHelpRendersQuickstart(t *testing.T) {
 		},
 	}
 
-	out := RenderAgentHelp(root, catalog, AgentOptions{})
+	out := RenderAgentHelp(root, catalog)
 	want := "quickstart:\n  - app server start: run server in foreground\n  - app secret set: set secret\n  - app no-desc\n"
 	if !strings.Contains(out, want) {
 		t.Errorf("agent output missing quickstart block:\nwant:\n%s\ngot:\n%s", want, out)
-	}
-}
-
-func TestRenderAgentHelpClipsEnvAndQuickstart(t *testing.T) {
-	root := buildSampleCommandHierarchy()
-	catalog := TechCatalog{
-		"app": {
-			Env: []EnvSpec{
-				{Name: "APP_TOKEN", Description: "A very long description for the token variable"},
-			},
-			Quickstart: []QuickstartItem{
-				{Command: "app run", Comment: "A very long quickstart comment that should get clipped"},
-			},
-		},
-	}
-
-	out := RenderAgentHelp(root, catalog, AgentOptions{MaxLineWidth: 35})
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "APP_TOKEN") || strings.Contains(line, "app run") {
-			if runewidth.StringWidth(line) > 35 {
-				t.Fatalf("line width exceeds max cells 35: %q", line)
-			}
-			if !strings.HasSuffix(line, "...") {
-				t.Fatalf("line should end with ellipsis: %q", line)
-			}
-		}
 	}
 }
 
@@ -615,7 +528,7 @@ func TestRenderAgentHelpEnvWithoutDescription(t *testing.T) {
 		},
 	}
 
-	out := RenderAgentHelp(root, catalog, AgentOptions{})
+	out := RenderAgentHelp(root, catalog)
 	want := "env:\n  - APP_SECRET\n"
 	if !strings.Contains(out, want) {
 		t.Errorf("agent help missing descriptionless env var:\nwant:\n%s\ngot:\n%s", want, out)
@@ -632,7 +545,7 @@ func TestRenderAgentHelpQuickstartBareHashComment(t *testing.T) {
 		},
 	}
 
-	out := RenderAgentHelp(root, catalog, AgentOptions{})
+	out := RenderAgentHelp(root, catalog)
 	want := "quickstart:\n  - app run\n"
 	if !strings.Contains(out, want) {
 		t.Errorf("agent help with bare '#' comment should render without comment:\nwant:\n%s\ngot:\n%s", want, out)

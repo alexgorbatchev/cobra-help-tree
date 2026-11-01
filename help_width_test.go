@@ -4,11 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mattn/go-runewidth"
 	"github.com/spf13/cobra"
 )
 
-func TestHumanHelpAllLinesRespectWidth(t *testing.T) {
+func TestHumanHelpFitsGeneratedCommands(t *testing.T) {
 	for _, width := range []int{20, 60, 80} {
 		root := &cobra.Command{Use: "application-with-a-long-name [a-very-long-argument]", Long: strings.Repeat("Long description 界 ", 20), Example: strings.Repeat("example ", 20)}
 		root.Flags().String("long-option", strings.Repeat("value", 20), "A long flag default")
@@ -16,11 +15,7 @@ func TestHumanHelpAllLinesRespectWidth(t *testing.T) {
 		root.InitDefaultCompletionCmd()
 		var visit func(*cobra.Command)
 		visit = func(c *cobra.Command) {
-			for _, line := range strings.Split(RenderTreeHelp(c, nil, TreeOptions{TerminalWidth: width}), "\n") {
-				if got := runewidth.StringWidth(line); got > width {
-					t.Errorf("%s width %d: got %d: %q", c.CommandPath(), width, got, line)
-				}
-			}
+			assertWidthOrSingleWord(t, RenderTreeHelp(c, nil, TreeOptions{TerminalWidth: width}), width)
 			for _, sub := range c.Commands() {
 				visit(sub)
 			}

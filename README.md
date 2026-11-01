@@ -6,7 +6,7 @@ A lightweight, zero-configuration Go library that replaces Cobra's default flat 
 
 - **Nested ASCII Hierarchy**: Renders multi-level command trees using rounded box-drawing glyphs (`├─ `, `╰─ `, `│  `).
 - **Terminal Cell Alignment**: Measures display width in terminal cells rather than runes, so descriptions stay aligned when command names contain wide CJK characters or emoji.
-- **Dynamic Terminal Width Protection**: Detects terminal width and truncates descriptions with a trailing ellipsis (`...`) before line wrapping occurs.
+- **Wrapped Help, Never Cut**: Detects terminal width and wraps every part of human help between words, with continuation lines aligned to their column. Text is never truncated.
 - **Native Dual-Mode (`AGENT=1`)**: Switches to token-conservative key-value help when `AGENT=1` is present, with the whole command tree as a nested list.
 - **Agent Skill Command**: Adds a `skill` command that prints how to install your CLI's skill from its GitHub repository with the Skills CLI, and opens every `AGENT=1` screen with an alert sending agents to it.
 - **Skill Coverage Check**: Lists the commands, flags, arguments, and environment variables your skill fails to mention, and the flags whose type or default it does not state, so a test catches the guide falling behind the CLI.
@@ -23,7 +23,7 @@ A lightweight, zero-configuration Go library that replaces Cobra's default flat 
 - Environment variables accepted by a command align to the same description column.
 - Quickstart command examples format cleanly with inline comments aligned across the block.
 - Asking for help on a command group shows everything nested beneath it, not just the next level down.
-- Descriptions too long for the window are shortened with `...`, so lines never wrap and break the columns.
+- Descriptions too long for the window wrap inside their column, so nothing is cut and the columns stay intact.
 - Setting `AGENT=1` swaps the decorated tree for compact output aimed at scripts and AI agents, which still lists every command below the one asked about.
 - Name the GitHub repository that publishes your skill for AI agents and the CLI gains a `skill` command that prints how to install it, while every agent-mode screen starts by telling the agent to read that command first.
 - One call in your tests names whatever that guide leaves out, so it cannot fall behind the commands and flags it describes.
@@ -35,12 +35,12 @@ A lightweight, zero-configuration Go library that replaces Cobra's default flat 
 - The two functions split the screen the way Cobra's own defaults do: `RenderTreeHelp` prints the long description and then the usage screen, `RenderTreeUsage` prints the usage screen alone, so an error does not repeat the whole command description.
 - Cobra has no field describing a positional argument or an environment variable — `Use` carries argument names as free text and `ValidArgs` is the enum of accepted values for the first positional argument — so descriptions for both come from a `TechCatalog` entry. Human mode renders them under `Arguments:` and `Environment Variables:` and agent mode under `args:` and `env:`; a command's `ValidArgs` is reported separately under `valid_args:`, with the description Cobra packs behind a tab split off.
 - The arguments block, the command tree, and the environment variables block are measured together, so one description column runs down the whole screen.
-- Quickstart examples format with two-space indentation and align `#` comments to a shared column, clipping long comments against terminal width. Agent mode renders them under `quickstart:`.
+- Quickstart examples format with two-space indentation and align `#` comments to a shared column, wrapping long comments there with `#` on each line. Agent mode renders them under `quickstart:`.
 - `FormatCommandTree` walks `cmd.Commands()` recursively and records a branch prefix per node. Which commands count as listable is Cobra's own decision, `Command.IsAvailableCommand`, so hidden commands, deprecated commands, and commands that are neither runnable nor the parent of a runnable one are absent from the tree exactly as they are absent from Cobra's default help.
 - A deprecated command is listed nowhere, which is Cobra's behaviour, so its own help screen is the one place it can still be announced: `RenderTreeUsage` prints `Deprecated: <your message>` above the usage block and agent mode reports a `deprecated:` key. Cobra prints the same string, but only once the command has already run.
 - Cobra's generated `help` command is absent for the same reason: `IsAvailableCommand` excludes it by identity (`Parent().helpCommand == c`), and only Cobra's help *template* re-adds it by name, which this library does not do. The generated `completion` command is listed by default, as Cobra lists it; `TreeOptions.HideGeneratedCommands` drops it from the human screens, together with the `skill` command that `HelpOptions.Skill` adds. That filter is aimed at a command named `completion` directly under the root, which is the only place Cobra generates one — `InitDefaultCompletionCmd` returns early when a root child already uses that name — so a `completion` command of your own deeper in the tree is never mistaken for Cobra's.
 - Column width is measured in terminal cells with `runewidth.StringWidth`, because a CJK ideograph or emoji is a single rune occupying two cells; rune counts would shift the description column.
-- Human help uses the width from `$COLUMNS` or the terminal, leaving output unchanged when neither reports a size. Flag descriptions and the closing hint wrap between words first. Every rendered line, including introductions, examples, usage, standalone command trees, and generated completion help, is then clipped with `...` if it still exceeds the width; one- and two-column screens use `.` and `..`. Before clipping, tabs expand to eight-column stops; wide characters are measured in terminal cells. Agent help retains full text.
+- Human help uses the width from `$COLUMNS` or the terminal, leaving lines unwrapped when neither reports a size. Introductions, examples, usage, headings, standalone command trees and generated completion help all wrap between words and keep their leading indentation. Command, argument, environment, flag and quickstart descriptions wrap inside their column, and tree rows keep their branch rails across continuation lines. When a column is narrower than 20 cells, the description moves under its label. A word wider than the terminal stays whole on its own line. Before wrapping, tabs expand to eight-column stops; wide characters are measured in terminal cells. Agent help retains full text.
 - `RenderAgentHelp` emits `key: value` lines. Under `subcommands:` it lists the whole subtree, each group's commands indented two spaces beneath it, so one request for help describes everything the command offers. An entry is the command's `Use`, arguments included. The `usage:` line ends in `[command]` whenever the command has subcommands, as the human usage line does, and a flag's default is printed only when pflag would print it, which leaves out the zero value of the flag's type. Caller-supplied `TechInfo.Metadata` is nested under its own `metadata:` key and sorted, so it cannot collide with a reserved key and renders byte-identically across runs.
 - `HelpOptions.Skill` makes `SetupWithOptions` add a `skill` command to the root with `AddCommand`, so Cobra lists, completes, and parses it like any other. The command takes no arguments and defines no flags, writes the same install instructions to `c.OutOrStdout()` in both modes, and returns a failed write as its error. The instructions name the root command, the repository, and the branch; the binary carries no copy of the skill, so the one an agent installs is always the one the repository holds. `SetupWithOptions` returns an error and installs nothing when the `SkillSource` is partially set, the command it is given is not the root, or the root already has a command named or aliased `skill`.
 - A CLI carrying that command opens every agent-mode screen with ``ALERT: Agents must read `AGENT=1 <cli> skill` before using this tool.``, including the screens of Cobra's generated commands and the one printed after a flag or argument error. The alert is derived from the command tree rather than from the option, so it never names a command the binary lacks, and `Agent.MaxLineWidth` never clips it. Human screens and `--version` output are unchanged.
@@ -50,8 +50,8 @@ A lightweight, zero-configuration Go library that replaces Cobra's default flat 
 
 - Help is written to `c.OutOrStdout()`, matching Cobra's own default help function. Cobra's `c.Print` falls back to stderr, which would break redirection.
 - Every `TreeOptions` field falls back to its default when left at zero, so `TreeOptions{}` is fully configured; `Validate` rejects negative sizing values rather than silently coercing them, and a nil command is reported rather than ignored.
-- `TreeOptions` holds human-mode formatting and `AgentOptions` holds agent-mode settings, so each renderer receives only the struct it reads; `HelpOptions` composes both for `Setup`, the one caller that spans the two modes. A `TechCatalog` is content rather than formatting and both modes render its arguments, so it is a parameter of its own rather than a field of either struct.
-- Agent output is emitted in full and clipped only when `AgentOptions.MaxLineWidth` is set. Clipping shortens the value half of a `key: value` line with `runewidth.Truncate`, skips block openers, and leaves a line untouched when its key allows no readable value, so clipped output still parses. Neither `$COLUMNS` nor the terminal size affects agent mode.
+- `TreeOptions` holds human-mode formatting; `HelpOptions` adds what `Setup`, the one caller that spans the two modes, needs. A `TechCatalog` is content rather than formatting and both modes render its arguments, so it is a parameter of its own.
+- Agent output is always emitted in full, and no option shortens it. Neither `$COLUMNS` nor the terminal size affects agent mode. Every line is a key, a list item, or a continuation indented beneath one: a multi-line value drops its blank lines, its tabs become spaces, and each further line is indented, so Cobra's generated completion help still parses.
 
 # Prerequisites
 
@@ -63,7 +63,7 @@ Remaining dependencies ([`go-runewidth`](https://github.com/mattn/go-runewidth) 
 # Installation
 
 ```bash
-go get github.com/alexgorbatchev/cobra-help-tree/v3
+go get github.com/alexgorbatchev/cobra-help-tree/v4
 ```
 
 # Quick Start
@@ -77,7 +77,7 @@ import (
 	"fmt"
 	"os"
 
-	cobrahelptree "github.com/alexgorbatchev/cobra-help-tree/v3"
+	cobrahelptree "github.com/alexgorbatchev/cobra-help-tree/v4"
 	"github.com/spf13/cobra"
 )
 
@@ -413,10 +413,11 @@ err := cobrahelptree.SetupWithOptions(rootCmd, cobrahelptree.HelpOptions{
         // command. The default lists them.
         HideGeneratedCommands: false,
     },
-    Agent: cobrahelptree.AgentOptions{
-        MaxLineWidth: 0, // Clip agent lines to N cells (0 = unlimited)
-    },
     DisableAgent: false, // Set true to disable automatic AGENT=1 mode switching
+
+    // Receives a failed help write. Without it the error goes to stderr and --help
+    // exits zero, because cobra's help func cannot return an error.
+    OnHelpWriteError: func(cmd *cobra.Command, err error) {},
     Skill: cobrahelptree.SkillSource{ // Adds the skill command and the agent alert
         Repository: "example/mytool", // GitHub repository holding skills/mytool/SKILL.md
         Branch:     "main",           // Its default branch
@@ -430,30 +431,14 @@ err := cobrahelptree.SetupWithOptions(rootCmd, cobrahelptree.HelpOptions{
 | `Tree.IncludeRoot` | `bool` | `false` | Render the root command as the first line of the tree |
 | `Tree.MinPadding` | `int` | `2` | Minimum cells between the label column and the description column |
 | `Tree.MinLabelWidth` | `int` | `20` | Minimum cells reserved for the command and argument columns, so narrow screens keep a stable description column |
-| `Tree.TerminalWidth` | `int` | `0` | Column limit for description clipping and flag wrapping; `0` detects the terminal |
+| `Tree.TerminalWidth` | `int` | `0` | Width human help wraps to; `0` detects the terminal. An unknown width leaves lines unwrapped |
 | `Tree.HideGeneratedCommands` | `bool` | `false` | Drop the commands the CLI did not define from the human help screens: the completion command Cobra generates, with its shell subtree, and the `skill` command. The default lists them. Agent mode is unaffected |
-| `Agent.MaxLineWidth` | `int` | `0` | Clip the value half of each agent-mode line to fit this many cells; `0` is unlimited |
 | `DisableAgent` | `bool` | `false` | Always render the human tree, ignoring `AGENT` |
+| `OnHelpWriteError` | `func(*cobra.Command, error)` | `nil` | Receives the error when a help screen cannot be written, and stops the library printing it, so a CLI can report it in its own format and exit nonzero. The default prints it to stderr and `--help` exits zero. Usage write errors are returned through cobra either way |
 | `Skill.Repository` | `string` | `""` | GitHub `owner/repo` that publishes the CLI's skill at `skills/<cli>/SKILL.md`. When set with `Skill.Branch`, adds a `skill` command to the root that prints how to install the skill, and opens every `AGENT=1` screen with an alert naming that command |
 | `Skill.Branch` | `string` | `""` | The repository's default branch, used in the printed skill URL; required when `Skill.Repository` is set |
 
-`TreeOptions` carries human-mode formatting and `AgentOptions` carries `AGENT=1` settings, so each renderer takes only the struct it reads. `HelpOptions` composes the two because `Setup` is the one caller that spans both modes.
-
-The two width fields are deliberately different. `Tree.TerminalWidth` defaults to auto-detecting the terminal, because human help must not wrap. `Agent.MaxLineWidth` defaults to unlimited and never auto-detects, because agent output is machine-read and full untruncated content is the contract; clipping is something a caller opts into.
-
-`Agent.MaxLineWidth` is a ceiling rather than a hard guarantee, because a clipped line still has to parse. Only the value half of a `key: value` line is shortened, block openers such as `metadata:` are never touched, and a line whose key leaves no room for a readable value is emitted in full. Clipping therefore never produces a truncated key or a key with nothing behind it:
-
-```yaml
-# AgentOptions{MaxLineWidth: 24}
-command: mytool
-summary: Multi-level ...
-usage: mytool
-metadata:
-  a_very_long_metadata_key_name: vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
-  note: vvvvvvvvvvvvv...
-```
-
-`summary` and `note` are clipped with their keys intact, while `a_very_long_metadata_key_name` keeps its full value because clipping it could only have produced an unreadable field.
+`TreeOptions` carries human-mode formatting, so it is what the tree renderers take. `HelpOptions` adds the settings that only `Setup` needs. `Tree.TerminalWidth` affects human help alone: agent output is machine-read, so it never wraps and has no width setting.
 
 Every field falls back to its default when left at its zero value, so `HelpOptions{}` is equivalent to a fully populated default and a partially populated struct keeps the defaults for the rest. A negative sizing value is a mistake rather than a request for the default, so `SetupWithOptions` returns an error and installs nothing:
 
@@ -485,12 +470,11 @@ Calls to `SetOut` on the root command redirect help output as usual.
 | `FormatCommandTree(root, opt) string` | Render just the command tree from a `TreeOptions` |
 | `RenderTreeHelp(cmd, cat, opt) string` | Render a full human-mode help screen: the long description followed by the usage screen |
 | `RenderTreeUsage(cmd, cat, opt) string` | Render the human-mode usage screen alone, as printed after a flag or argument error |
-| `RenderAgentHelp(cmd, cat, opt) string` | Render the `AGENT=1` screen, used for both help and usage |
+| `RenderAgentHelp(cmd, cat) string` | Render the `AGENT=1` screen, used for both help and usage |
 | `SkillOmissions(root, cat, skill) []string` | List, sorted, the commands, flags, arguments, and environment variables below `root` that `skill` does not mention, and the flags whose type or default it does not state; `nil` when nothing is missing |
 | `TreeOptions.Validate() error` | Report the first invalid field in a `TreeOptions` |
-| `AgentOptions.Validate() error` | Report the first invalid field in an `AgentOptions` |
 | `SkillSource.Validate() error` | Report why a `SkillSource` cannot locate a skill; the zero value is valid |
-| `HelpOptions.Validate() error` | Report the first invalid field, delegating to `Tree`, then `Agent`, then `Skill` |
+| `HelpOptions.Validate() error` | Report the first invalid field, delegating to `Tree`, then `Skill` |
 | `IsAgentMode() bool` | Report whether `AGENT` is truthy |
 | `GetTerminalWidth() int` | Detected terminal width in columns, or `0` when not a terminal |
 

@@ -47,13 +47,17 @@ func SetupWithOptions(cmd *cobra.Command, opt HelpOptions) error {
 	cmd.SetHelpFunc(func(c *cobra.Command, args []string) {
 		screen := RenderTreeHelp(c, opt.Catalog, opt.Tree)
 		if agentMode() {
-			screen = RenderAgentHelp(c, opt.Catalog, opt.Agent)
+			screen = RenderAgentHelp(c, opt.Catalog)
 		}
 
 		// Help the user explicitly asked for is a result, so it belongs on stdout,
 		// matching cobra's own default help func (spf13/cobra#1002). Cobra's Print
 		// falls back to stderr, which would break `--help | less` and `--help > file`.
 		if _, err := fmt.Fprint(c.OutOrStdout(), screen); err != nil {
+			if opt.OnHelpWriteError != nil {
+				opt.OnHelpWriteError(c, err)
+				return
+			}
 			c.PrintErrln(err)
 		}
 	})
@@ -61,7 +65,7 @@ func SetupWithOptions(cmd *cobra.Command, opt HelpOptions) error {
 	cmd.SetUsageFunc(func(c *cobra.Command) error {
 		screen := RenderTreeUsage(c, opt.Catalog, opt.Tree)
 		if agentMode() {
-			screen = RenderAgentHelp(c, opt.Catalog, opt.Agent)
+			screen = RenderAgentHelp(c, opt.Catalog)
 		}
 
 		// Usage follows a flag or argument error, so it is diagnostic output and

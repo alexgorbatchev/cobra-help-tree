@@ -6,18 +6,20 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mattn/go-runewidth"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
 // RenderAgentHelp produces compact, token-conservative output when AGENT=1.
 // It mutates cmd: see the package Concurrency note.
-// Output is untruncated unless opt.MaxLineWidth asks for clipping.
+// Output is always complete: nothing shortens it, including the terminal size.
+//
+// Every line is a key, a list item, or a continuation indented beneath one, so a
+// multi-line value keeps all of its words without breaking the line format.
 //
 // Agent mode has one screen rather than cobra's help and usage pair, because the
 // two differ only in visual framing and a machine reader wants a single format.
-func RenderAgentHelp(cmd *cobra.Command, cat TechCatalog, opt AgentOptions) string {
+func RenderAgentHelp(cmd *cobra.Command, cat TechCatalog) string {
 	if cmd == nil {
 		return ""
 	}
@@ -40,15 +42,15 @@ func RenderAgentHelp(cmd *cobra.Command, cat TechCatalog, opt AgentOptions) stri
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("command: %s\n", path))
 	if info.Summary != "" {
-		sb.WriteString(fmt.Sprintf("summary: %s\n", strings.TrimSpace(info.Summary)))
+		sb.WriteString(fmt.Sprintf("summary: %s\n", agentValue(info.Summary, agentListIndent)))
 	} else if cmd.Short != "" {
-		sb.WriteString(fmt.Sprintf("summary: %s\n", strings.TrimSpace(cmd.Short)))
+		sb.WriteString(fmt.Sprintf("summary: %s\n", agentValue(cmd.Short, agentListIndent)))
 	}
 
 	if info.Description != "" {
-		sb.WriteString(fmt.Sprintf("description: %s\n", strings.TrimSpace(info.Description)))
+		sb.WriteString(fmt.Sprintf("description: %s\n", agentValue(info.Description, agentListIndent)))
 	} else if cmd.Long != "" && strings.TrimSpace(cmd.Long) != strings.TrimSpace(cmd.Short) {
-		sb.WriteString(fmt.Sprintf("description: %s\n", strings.TrimSpace(cmd.Long)))
+		sb.WriteString(fmt.Sprintf("description: %s\n", agentValue(cmd.Long, agentListIndent)))
 	}
 
 	// Agent mode never hides a command, so the line advertises subcommands
@@ -59,7 +61,7 @@ func RenderAgentHelp(cmd *cobra.Command, cat TechCatalog, opt AgentOptions) stri
 	// screen is one that already knows the command and needs to be told not to keep
 	// using it. Cobra prints the same string, but only once the command has run.
 	if cmd.Deprecated != "" {
-		sb.WriteString(fmt.Sprintf("deprecated: %s\n", strings.TrimSpace(cmd.Deprecated)))
+		sb.WriteString(fmt.Sprintf("deprecated: %s\n", agentValue(cmd.Deprecated, agentListIndent)))
 	}
 
 	if len(info.Args) > 0 {
@@ -104,7 +106,7 @@ func RenderAgentHelp(cmd *cobra.Command, cat TechCatalog, opt AgentOptions) stri
 	if len(info.Metadata) > 0 {
 		sb.WriteString("metadata:\n")
 		for _, k := range slices.Sorted(maps.Keys(info.Metadata)) {
-			sb.WriteString(fmt.Sprintf("  %s: %s\n", k, info.Metadata[k]))
+			sb.WriteString(fmt.Sprintf("  %s: %s\n", k, agentValue(info.Metadata[k], agentNestedIndent)))
 		}
 	}
 
@@ -122,7 +124,7 @@ func RenderAgentHelp(cmd *cobra.Command, cat TechCatalog, opt AgentOptions) stri
 		if f.Shorthand != "" {
 			short = "-" + f.Shorthand + ", "
 		}
-		line := fmt.Sprintf("  %s--%s %s: %s", short, f.Name, f.Value.Type(), f.Usage)
+		line := fmt.Sprintf("  %s--%s %s: %s", short, f.Name, f.Value.Type(), agentValue(f.Usage, agentNestedIndent))
 		// A default equal to the type's zero value says nothing the type does not,
 		// so it is left out, as pflag leaves it out of the human screen.
 		if hasNonZeroDefault(f) {
@@ -145,9 +147,7 @@ func RenderAgentHelp(cmd *cobra.Command, cat TechCatalog, opt AgentOptions) stri
 		}
 	}
 
-	// The alert is joined on after clipping. It tells the agent which command to
-	// run first, and a clipped line would cut that command short.
-	return skillAlert(cmd) + clipLines(sb.String(), opt.MaxLineWidth)
+	return skillAlert(cmd) + sb.String()
 }
 
 // agentSubcommands renders every command below parent as a nested list: one
@@ -195,6 +195,25 @@ func hasNonZeroDefault(f *pflag.Flag) bool {
 // entry, and what each level of nesting adds to it.
 const agentListIndent = "  "
 
+// agentNestedIndent is the continuation indent of a value that already sits one
+// level in, such as a flag or a metadata entry.
+const agentNestedIndent = agentListIndent + agentListIndent
+
+// agentValue makes text safe to place after a key: blank lines go, tabs become
+// spaces, and each further line is indented by cont so it reads as a continuation
+// rather than as a key of its own. Cobra's generated completion help is the reason
+// this exists: it carries headings, blank lines and tab-indented commands that a
+// consumer cannot edit.
+func agentValue(text, cont string) string {
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(strings.ReplaceAll(line, "\t", " ")); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n"+cont)
+}
+
 // agentListItem renders one entry of a top-level agent-mode list.
 func agentListItem(name, desc string) string {
 	return agentListItemAt(0, name, desc)
@@ -202,13 +221,12 @@ func agentListItem(name, desc string) string {
 
 // agentListItemAt renders one entry of an agent-mode list nested depth levels
 // below the top one. An entry without a description is emitted as a bare name
-// rather than as a key with nothing behind it, which is the same rule clipLine
-// applies: agent output is parsed by machine, and an empty value reads as a field
-// that lost its data.
+// rather than as a key with nothing behind it: agent output is parsed by machine,
+// and an empty value reads as a field that lost its data.
 func agentListItemAt(depth int, name, desc string) string {
 	indent := strings.Repeat(agentListIndent, depth+1)
 	name = strings.TrimSpace(name)
-	if desc = strings.TrimSpace(desc); desc == "" {
+	if desc = agentValue(desc, indent+agentListIndent); desc == "" {
 		return fmt.Sprintf("%s- %s\n", indent, name)
 	}
 	return fmt.Sprintf("%s- %s: %s\n", indent, name, desc)
@@ -228,45 +246,4 @@ func applicableFlags(cmd *cobra.Command) *pflag.FlagSet {
 	all.AddFlagSet(cmd.LocalFlags())
 	all.AddFlagSet(cmd.InheritedFlags())
 	return all
-}
-
-// clipLines truncates every line of s to maxCells terminal cells. A maxCells of
-// zero or less returns s untouched, which keeps agent output untruncated by
-// default; clipping is something a caller opts into.
-func clipLines(s string, maxCells int) string {
-	if maxCells <= 0 {
-		return s
-	}
-
-	lines := strings.Split(s, "\n")
-	for i, line := range lines {
-		lines[i] = clipLine(line, maxCells)
-	}
-	return strings.Join(lines, "\n")
-}
-
-// clipLine truncates the value half of a "key: value" line, leaving the key
-// intact. Agent output is parsed by machine, so a line is clipped only when at
-// least one cell of value survives: truncating the key itself would produce
-// unidentifiable and possibly colliding field names, and leaving a key followed
-// by nothing but an ellipsis would read as a field carrying no recoverable data.
-// A line too narrow for both is returned in full, which makes MaxLineWidth a
-// ceiling that never destroys a field rather than an absolute guarantee.
-func clipLine(line string, maxCells int) string {
-	if runewidth.StringWidth(line) <= maxCells {
-		return line
-	}
-
-	// Structural lines such as "metadata:" open a block and carry no value.
-	sep := strings.Index(line, ": ")
-	if sep < 0 {
-		return line
-	}
-
-	key := line[:sep+2]
-	valueCells := maxCells - runewidth.StringWidth(key)
-	if valueCells <= runewidth.StringWidth(ellipsis) {
-		return line
-	}
-	return key + runewidth.Truncate(line[sep+2:], valueCells, ellipsis)
 }

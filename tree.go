@@ -4,6 +4,7 @@ import "github.com/spf13/cobra"
 
 type treeEntry struct {
 	prefix string
+	rail   string // Starts this entry's continuation lines; see labelRow.rail
 	cmd    *cobra.Command
 }
 
@@ -35,7 +36,7 @@ func commandTreeRows(root *cobra.Command, opt TreeOptions) []labelRow {
 
 	rows := make([]labelRow, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, labelRow{label: e.prefix + e.cmd.Use, desc: e.cmd.Short})
+		rows = append(rows, labelRow{label: e.prefix + e.cmd.Use, desc: e.cmd.Short, rail: e.rail})
 	}
 	return rows
 }
@@ -100,6 +101,7 @@ func collectSubcommandEntries(parent *cobra.Command, prefix string, hideGenerate
 
 		*entries = append(*entries, treeEntry{
 			prefix: prefix + branch,
+			rail:   nextPrefix,
 			cmd:    child,
 		})
 

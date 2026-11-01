@@ -93,7 +93,7 @@ func TestRenderTreeHelpAlignsArgumentsWithCommandTree(t *testing.T) {
 	}
 }
 
-func TestRenderTreeUsageClipsArgumentDescriptions(t *testing.T) {
+func TestRenderTreeUsageWrapsArgumentDescriptions(t *testing.T) {
 	const termWidth = 40
 
 	root := buildSampleCommandHierarchy()
@@ -107,20 +107,9 @@ func TestRenderTreeUsageClipsArgumentDescriptions(t *testing.T) {
 
 	out := RenderTreeUsage(create, cat, TreeOptions{TerminalWidth: termWidth})
 
-	var argLine string
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "  <name>") {
-			argLine = line
-		}
-	}
-	if argLine == "" {
-		t.Fatalf("argument line missing from usage:\n%s", out)
-	}
-	if !strings.HasSuffix(argLine, "...") {
-		t.Errorf("expected the argument description clipped with an ellipsis, got %q", argLine)
-	}
-	if got := runewidth.StringWidth(argLine); got > termWidth {
-		t.Errorf("argument line is %d cells wide, want at most %d: %q", got, termWidth, argLine)
+	assertWrappedWhole(t, out, termWidth, cat["app playlist create"].Args[0].Description)
+	if !strings.Contains(out, "\n  <name>\n") {
+		t.Errorf("argument label moved:\n%s", out)
 	}
 }
 
@@ -240,9 +229,6 @@ func TestRenderTreeUsageWrapsFlagsToTerminalWidth(t *testing.T) {
 }
 
 func TestRenderTreeUsageWrapsTheClosingHintToTerminalWidth(t *testing.T) {
-	// The hint is the one line of the screen that is a sentence, so it is wrapped
-	// between words rather than clipped: cutting it short would drop the end of
-	// the instruction it gives.
 	const hint = `Use "app playlist [command] --help" for more information about a command.`
 	root := buildSampleCommandHierarchy()
 	playlist := findCommand(t, root, "app playlist")
@@ -287,13 +273,12 @@ func TestRenderTreeUsageWrapsTheClosingHintToTerminalWidth(t *testing.T) {
 		}
 	})
 
-	t.Run("a word wider than the terminal is clipped", func(t *testing.T) {
+	t.Run("a word wider than the terminal stays whole", func(t *testing.T) {
 		out := RenderTreeUsage(playlist, nil, TreeOptions{TerminalWidth: 10})
-		for _, line := range strings.Split(out, "\n") {
-			if runewidth.StringWidth(line) > 10 {
-				t.Errorf("line exceeds width: %q", line)
-			}
+		if !strings.Contains(out, `"app`) || !strings.Contains(out, "information") {
+			t.Errorf("hint lost words:\n%s", out)
 		}
+		assertWidthOrSingleWord(t, out, 10)
 	})
 }
 
@@ -352,29 +337,20 @@ func TestRenderTreeHelpAlignsEnvironmentVariablesWithTree(t *testing.T) {
 	}
 }
 
-func TestRenderTreeUsageClipsEnvironmentVariableDescriptions(t *testing.T) {
+func TestRenderTreeUsageWrapsEnvironmentVariableDescriptions(t *testing.T) {
 	const termWidth = 40
 	root := buildSampleCommandHierarchy()
 	create := findCommand(t, root, "app playlist create")
 	catalog := TechCatalog{
 		"app playlist create": {
 			Env: []EnvSpec{
-				{Name: "APP_TOKEN", Description: "A very long description for the token environment variable that should truncate"},
+				{Name: "APP_TOKEN", Description: "A very long description for the token environment variable that should wrap"},
 			},
 		},
 	}
 
 	out := RenderTreeUsage(create, catalog, TreeOptions{TerminalWidth: termWidth})
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "APP_TOKEN") {
-			if got := runewidth.StringWidth(line); got > termWidth {
-				t.Fatalf("env var line width %d exceeds terminal width %d: %q", got, termWidth, line)
-			}
-			if !strings.HasSuffix(line, "...") {
-				t.Fatalf("expected clipped description to end with '...': %q", line)
-			}
-		}
-	}
+	assertWrappedWhole(t, out, termWidth, catalog["app playlist create"].Env[0].Description)
 }
 
 func TestRenderTreeUsageRendersQuickstart(t *testing.T) {
@@ -412,26 +388,33 @@ func TestRenderTreeUsageRendersQuickstart(t *testing.T) {
 	}
 }
 
-func TestRenderTreeUsageClipsQuickstart(t *testing.T) {
+func TestRenderTreeUsageWrapsQuickstart(t *testing.T) {
 	const termWidth = 45
 	root := buildSampleCommandHierarchy()
 	catalog := TechCatalog{
 		"app": {
 			Quickstart: []QuickstartItem{
-				{Command: "app run", Comment: "A very long quickstart comment that should get clipped cleanly"},
+				{Command: "app run", Comment: "A very long quickstart comment that should wrap and stay a comment on each line"},
 			},
 		},
 	}
 
 	out := RenderTreeUsage(root, catalog, TreeOptions{TerminalWidth: termWidth})
+	assertWrappedWhole(t, out, termWidth, "A very long quickstart comment that should wrap and stay a comment on each line")
+
+	var lines []string
 	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "app run") {
-			if got := runewidth.StringWidth(line); got > termWidth {
-				t.Fatalf("quickstart line width %d exceeds terminal width %d: %q", got, termWidth, line)
-			}
-			if !strings.HasSuffix(line, "...") {
-				t.Fatalf("expected clipped quickstart comment to end with '...': %q", line)
-			}
+		if strings.Contains(line, "# ") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) < 2 {
+		t.Fatalf("comment did not wrap:\n%s", out)
+	}
+	col := descColumn(lines[0], "# ")
+	for _, line := range lines {
+		if got := descColumn(line, "# "); got != col {
+			t.Errorf("comment line starts at %d, want %d: %q", got, col, line)
 		}
 	}
 }

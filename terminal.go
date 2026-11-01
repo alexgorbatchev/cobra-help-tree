@@ -27,7 +27,7 @@ func GetTerminalWidth() int {
 	return 0
 }
 
-// effectiveTerminalWidth returns the column limit human output clips to: the
+// effectiveTerminalWidth returns the column limit human output wraps to: the
 // width the caller pinned, or the detected terminal width when the caller left
 // TerminalWidth unset.
 func effectiveTerminalWidth(opt TreeOptions) int {
