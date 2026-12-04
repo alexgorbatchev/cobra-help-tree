@@ -77,6 +77,6 @@ Reusable Go library for rendering nested Cobra CLI command hierarchies as clean,
 
 ## Boundaries
 - **Always:** Maintain >= 90% statement code coverage across the library packages. `just coverage` enforces it and CI runs the same recipe, so a drop fails the build rather than the review. The floor lives in the `min_coverage` variable at the top of the `justfile`; raise it rather than working around it. Main packages are excluded from the measurement, though their tests still run.
-- **Always:** Run `just check` before committing changes — `just lint` covers formatting, vet and module hygiene but not the tests or the coverage floor.
-- **Always:** Change a test file whenever a code change alters runtime output, and develop red/green — confirm the new test fails before the fix and passes after.
+- Select checks by affected inputs under the `programming` skill. Run the aggregate `just check` when its full scope applies or an existing protected gate requires it. `just lint` covers formatting, vet, and module hygiene.
+- For executable behavior changes, add or update meaningful behavioral tests and apply the coverage scope and metrics in the `programming` skill. Confirm the regression test fails before the fix and passes after.
 - **Never:** Publish releases, tags, packages, or deployments without explicit user authorization.
