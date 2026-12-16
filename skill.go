@@ -133,10 +133,15 @@ func newSkillCommand(src SkillSource) *cobra.Command {
 // argument or environment variable fails the build until the skill follows.
 //
 // The interface is what the binary accepts once it runs: every command an agent
-// can invoke, by full path, the commands and flags cobra generates among them;
-// every flag those commands take, with its shorthand; and the arguments and
-// environment variables the catalog documents. Hidden and deprecated commands and
-// hidden flags are left out, as they are left out of help.
+// can invoke, by full path; every flag those commands take, with its shorthand;
+// and the arguments and environment variables the catalog documents. Hidden and
+// deprecated commands and hidden flags are left out, as they are left out of help.
+//
+// Of the commands cobra and this library generate, only the entry points count:
+// the help command, the completion command, and the skill command. The shell
+// commands cobra generates under the completion command, with their flags, need
+// no mention. The generated --help and --version flags are one flag each, however
+// many commands accept them.
 //
 // A name counts as mentioned only where it stands as a whole word, so "--admin" is
 // not found inside "--administrator" and "-c" is not found inside "--config".
@@ -226,6 +231,9 @@ func SkillOmissions(root *cobra.Command, cat TechCatalog, skill string) []string
 		}
 
 		for _, sub := range cmd.Commands() {
+			if isGeneratedShellCommand(sub) {
+				continue
+			}
 			if sub.IsAvailableCommand() || isGeneratedHelpCommand(sub) {
 				visit(sub)
 			}
@@ -246,6 +254,21 @@ func SkillOmissions(root *cobra.Command, cat TechCatalog, skill string) []string
 // name it, because the binary accepts it.
 func isGeneratedHelpCommand(cmd *cobra.Command) bool {
 	return !cmd.Hidden && cmd.Deprecated == "" && cmd.Runnable() && !cmd.IsAvailableCommand()
+}
+
+// generatedShellShort is the Short cobra gives each shell command it generates
+// under the completion command (shortDesc in InitDefaultCompletionCmd).
+const generatedShellShort = "Generate the autocompletion script for %s"
+
+// isGeneratedShellCommand reports whether cmd is one of the shell commands cobra
+// generates under its completion command. A skill names the completion command
+// once; the shells and their flags come from cobra, not the CLI. Cobra exposes no
+// handle on them, and a CLI that disables cobra's command may define its own
+// completion command at the same place, so a child counts as generated only when
+// it also carries cobra's own description for its shell.
+func isGeneratedShellCommand(cmd *cobra.Command) bool {
+	return cmd.HasParent() && isGeneratedCompletionCommand(cmd.Parent()) &&
+		cmd.Short == fmt.Sprintf(generatedShellShort, cmd.Name())
 }
 
 // mentionsWord reports whether text contains word standing on its own, bounded on

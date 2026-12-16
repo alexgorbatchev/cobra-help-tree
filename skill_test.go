@@ -496,9 +496,7 @@ var completeSkillLines = []string{
 	"Every command accepts --config (-c, string)",
 	"and --help (-h, bool).",
 	"app help prints the help of a command.",
-	"app completion bash, app completion fish,",
-	"app completion powershell and",
-	"app completion zsh print a shell script; --no-descriptions (bool) shortens it.",
+	"app completion <shell> prints a shell script.",
 }
 
 func TestSkillOmissions(t *testing.T) {
@@ -515,10 +513,6 @@ func TestSkillOmissions(t *testing.T) {
 			"argument <name> of app user create",
 			"command app",
 			"command app completion",
-			"command app completion bash",
-			"command app completion fish",
-			"command app completion powershell",
-			"command app completion zsh",
 			"command app help",
 			"command app user",
 			"command app user create",
@@ -526,7 +520,6 @@ func TestSkillOmissions(t *testing.T) {
 			"flag --admin",
 			"flag --config",
 			"flag --help",
-			"flag --no-descriptions",
 			"flag --quota",
 			"flag -c, the shorthand of --config",
 			"flag -h, the shorthand of --help",
@@ -537,10 +530,10 @@ func TestSkillOmissions(t *testing.T) {
 	})
 
 	const (
-		adminLine  = "Pass --admin (bool) to grant admin rights."
-		quotaLine  = "Limit storage with --quota (int, default 5)."
-		configLine = "Every command accepts --config (-c, string)"
-		zshLine    = "app completion zsh print a shell script; --no-descriptions (bool) shortens it."
+		adminLine      = "Pass --admin (bool) to grant admin rights."
+		quotaLine      = "Limit storage with --quota (int, default 5)."
+		configLine     = "Every command accepts --config (-c, string)"
+		completionLine = "app completion <shell> prints a shell script."
 
 		quotaTypeOmission    = "flag --quota: its type int is not stated on a line that names it"
 		quotaDefaultOmission = `flag --quota: its default "5" is not stated on a line that names it`
@@ -554,7 +547,8 @@ func TestSkillOmissions(t *testing.T) {
 		rewrite string
 		want    []string
 	}{
-		{"a command", zshLine, "--no-descriptions (bool) shortens it.", []string{"command app completion zsh"}},
+		{"a command", "Run app user create <name> to add a user.", "Run app user <name> to add a user.", []string{"command app user create"}},
+		{"the generated completion command", completionLine, "", []string{"command app completion"}},
 		{"the generated help command", "app help prints the help of a command.", "", []string{"command app help"}},
 		{"a flag", adminLine, "", []string{"flag --admin"}},
 		{"a flag named only inside a longer one", adminLine, "Pass --administrator (bool) to grant admin rights.", []string{"flag --admin"}},
@@ -595,6 +589,44 @@ func TestSkillOmissions(t *testing.T) {
 		lines[slices.Index(lines, quotaLine)] = "See --quota below.\n--quota: Int. Default 5."
 
 		if got := SkillOmissions(root, catalog, strings.Join(lines, "\n")); len(got) != 0 {
+			t.Errorf("SkillOmissions = %q, want none", got)
+		}
+	})
+
+	t.Run("generated commands need only their entry points", func(t *testing.T) {
+		root := &cobra.Command{Use: "app", Short: "App", Version: "1.0.0"}
+		root.AddCommand(leafCommand("list", "List things"))
+		if err := SetupWithOptions(root, HelpOptions{Skill: sampleSource}); err != nil {
+			t.Fatalf("SetupWithOptions: %v", err)
+		}
+		minimal := []string{
+			"app list",
+			"app help [command]",
+			"app completion <shell>",
+			"app skill",
+			"-h, --help bool",
+			"-v, --version bool",
+		}
+		if got := SkillOmissions(root, nil, strings.Join(minimal, "\n")); len(got) != 0 {
+			t.Errorf("SkillOmissions = %q, want none", got)
+		}
+		if got, want := SkillOmissions(root, nil, strings.Join(minimal[1:], "\n")), []string{"command app list"}; !slices.Equal(got, want) {
+			t.Errorf("SkillOmissions = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a completion command the CLI defines keeps its shell commands", func(t *testing.T) {
+		root, catalog := buildSkillFixture()
+		root.CompletionOptions.DisableDefaultCmd = true
+		completion := &cobra.Command{Use: "completion", Short: "Print completion scripts"}
+		completion.AddCommand(leafCommand("bash", "Generate the autocompletion script for Bash"))
+		root.AddCommand(completion)
+
+		skill := strings.Join(completeSkillLines, "\n")
+		if got, want := SkillOmissions(root, catalog, skill), []string{"command app completion bash"}; !slices.Equal(got, want) {
+			t.Errorf("SkillOmissions = %q, want %q", got, want)
+		}
+		if got := SkillOmissions(root, catalog, skill+"\napp completion bash"); len(got) != 0 {
 			t.Errorf("SkillOmissions = %q, want none", got)
 		}
 	})

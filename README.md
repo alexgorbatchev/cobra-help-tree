@@ -44,7 +44,7 @@ A lightweight, zero-configuration Go library that replaces Cobra's default flat 
 - `RenderAgentHelp` emits `key: value` lines. Under `subcommands:` it lists the whole subtree, each group's commands indented two spaces beneath it, so one request for help describes everything the command offers. An entry is the command's `Use`, arguments included. The `usage:` line ends in `[command]` whenever the command has subcommands, as the human usage line does, and a flag's default is printed only when pflag would print it, which leaves out the zero value of the flag's type. Caller-supplied `TechInfo.Metadata` is nested under its own `metadata:` key and sorted, so it cannot collide with a reserved key and renders byte-identically across runs.
 - `HelpOptions.Skill` makes `SetupWithOptions` add a `skill` command to the root with `AddCommand`, so Cobra lists, completes, and parses it like any other. The command takes no arguments and defines no flags, writes the same install instructions to `c.OutOrStdout()` in both modes, and returns a failed write as its error. The instructions name the root command, the repository, and the branch; the binary carries no copy of the skill, so the one an agent installs is always the one the repository holds. `SetupWithOptions` returns an error and installs nothing when the `SkillSource` is partially set, the command it is given is not the root, or the root already has a command named or aliased `skill`.
 - A CLI carrying that command opens every agent-mode screen with ``ALERT: Agents must read `AGENT=1 <cli> skill` before using this tool.``, including the screens of Cobra's generated commands and the one printed after a flag or argument error. The alert is derived from the command tree rather than from the option, so it never names a command the binary lacks, and `Agent.MaxLineWidth` never clips it. Human screens and `--version` output are unchanged.
-- `SkillOmissions` walks the same commands help lists plus Cobra's generated `help` command, and reports each command path, flag, shorthand, catalog argument, and catalog environment variable the skill text does not contain. A flag or variable counts only where it stands as a whole word, so `--admin` is not found inside `--administrator`. For a flag the skill names, some line naming it must also state its type as pflag reports it (`bool`, `string`, `int`, `duration`, in any letter case) and its default when that differs from the type's zero value; a flag named nowhere is reported once, not three times. What the guide says beyond that, a side effect or an error for instance, is not judged. Like executing the CLI, it adds Cobra's generated commands and flags to the tree it is given.
+- `SkillOmissions` walks the same commands help lists plus Cobra's generated `help` command, skipping the shell commands Cobra generates under `completion`, and reports each command path, flag, shorthand, catalog argument, and catalog environment variable the skill text does not contain. A flag or variable counts only where it stands as a whole word, so `--admin` is not found inside `--administrator`. For a flag the skill names, some line naming it must also state its type as pflag reports it (`bool`, `string`, `int`, `duration`, in any letter case) and its default when that differs from the type's zero value; a flag named nowhere is reported once, not three times. What the guide says beyond that, a side effect or an error for instance, is not judged. Like executing the CLI, it adds Cobra's generated commands and flags to the tree it is given.
 - Both renderers report the same flags for a command, combining its local and inherited sets rather than reading `cmd.Flags()`, which carries persistent flags only after Cobra has merged them.
 - Rendering mutates the command: Cobra's flag merge writes to the root and every ancestor, so the renderers are not safe to call concurrently on commands sharing a root. Commands installed through `Setup` are unaffected, because Cobra executes a command tree on one goroutine.
 
@@ -380,6 +380,16 @@ func TestSkillCoversTheWholeInterface(t *testing.T) {
         t.Errorf("SKILL.md does not mention:\n  %s", strings.Join(missing, "\n  "))
     }
 }
+```
+
+Generated commands need only their entry points: `mytool help`, `mytool completion`, and `mytool skill`. The shell commands under `completion` and their `--no-descriptions` flag need no mention, and the generated `--help` and `--version` flags count once each, however many commands accept them. This text covers every generated command and flag of a CLI with a version and a skill source:
+
+```text
+mytool help [command]
+mytool completion <shell>
+mytool skill
+-h, --help bool
+-v, --version bool
 ```
 
 A guide that had not yet caught up with a new `--admin` flag and its `-a` shorthand, a renamed argument, a new `--config` default, and Cobra's `help` command would fail with:
